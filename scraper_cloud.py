@@ -34,8 +34,7 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     for i, linha in enumerate(linhas):
         if "€" not in linha:
             continue
-        # Ignorar banners de texto corrido tipo "Campanha Black Friday X: 399€"
-        if len(linha) > 28 or ":" in linha:
+        if len(linha) > 32 or ":" in linha:
             continue
 
         inicio = max(0, i - 5)
@@ -93,16 +92,14 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     return propostas
 
 def extrair_ayvens(page) -> list:
-    url_base = "https://ayvens.com"
+    url_base = "https://www.ayvens.com/pt-pt/mobilidade-eletrica/os-nossos-eletricos/renting-eletricos-para-empresas/"
     page.goto(url_base, timeout=60000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
 
-    # Se redirecionou para o seletor de país ("Select your location"), clicar em Portugal
     if "select your location" in page.locator("body").inner_text().lower():
         try:
             page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click()
             page.wait_for_timeout(4000)
-            # Navegar novamente para a página de elétricos já com o cookie de país ativo
             page.goto(url_base, timeout=60000, wait_until="domcontentloaded")
             page.wait_for_timeout(4000)
         except Exception as e:
@@ -111,7 +108,7 @@ def extrair_ayvens(page) -> list:
     aceitar_cookies(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     page.wait_for_timeout(2000)
-    print("Ayvens URL final:", page.url, "| Título:", page.title())
+    print("Ayvens URL final:", page.url)
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
@@ -133,24 +130,14 @@ def extrair_arval(page) -> list:
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
-    urls_tentativa = [
-        "https://kinto-mobility.eu",
-        "https://kinto-mobility.eu"
-    ]
-    for u in urls_tentativa:
-        page.goto(u, timeout=60000, wait_until="domcontentloaded")
-        aceitar_cookies(page)
-        page.wait_for_timeout(3500)
-        # Se abrir seletor de país na KINTO, escolher Portugal
-        try:
-            pt_link = page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first
-            if pt_link.is_visible(timeout=1500):
-                pt_link.click()
-                page.wait_for_timeout(3000)
-        except:
-            pass
-        if "€" in page.locator("body").inner_text():
-            break
+    # Entrar primeiro pelo domínio português .pt para fixar cookies de Portugal
+    page.goto("https://www.kinto-mobility.pt/", timeout=60000, wait_until="domcontentloaded")
+    aceitar_cookies(page)
+    page.wait_for_timeout(3000)
+
+    page.goto("https://www.kinto-mobility.eu/pt/pt/kinto-one/renting", timeout=60000, wait_until="domcontentloaded")
+    aceitar_cookies(page)
+    page.wait_for_timeout(4000)
 
     try:
         filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
@@ -204,7 +191,7 @@ def correr():
 
     if novas:
         df_hoje = pd.concat(novas, ignore_index=True)
-        data_hoje = df_hoje["Data"].iloc
+        data_hoje = df_hoje["Data"].iloc[0]
         if os.path.exists(FICHEIRO_DADOS):
             df_antigo = pd.read_csv(FICHEIRO_DADOS)
             if not df_antigo.empty:
@@ -213,7 +200,7 @@ def correr():
             for _, r in df_hoje.iterrows():
                 h = df_antigo[(df_antigo["Operador"] == r["Operador"]) & (df_antigo["Modelo"] == r["Modelo"]) & (df_antigo["Km Anuais"] == r["Km Anuais"])] if not df_antigo.empty else pd.DataFrame()
                 if not h.empty:
-                    ult = h.sort_values("Data", ascending=False)["Renda sem IVA (€)"].iloc
+                    ult = h.sort_values("Data", ascending=False)["Renda sem IVA (€)"].iloc[0]
                     variacoes.append(round(r["Renda sem IVA (€)"] - ult, 2))
                 else:
                     variacoes.append(0.0)
@@ -223,6 +210,7 @@ def correr():
             df_hoje["Variação (€)"] = 0.0
             df_final = df_hoje
         df_final.to_csv(FICHEIRO_DADOS, index=False)
+        print(f"Sucesso! {len(df_hoje)} propostas gravadas em {FICHEIRO_DADOS}.")
 
 if __name__ == "__main__":
     correr()
