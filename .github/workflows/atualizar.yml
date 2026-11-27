@@ -11,6 +11,7 @@ permissions:
 jobs:
   extrair:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - name: Clonar repositório
         uses: actions/checkout@v4
