@@ -168,17 +168,25 @@ def extrair_cartoes_json_arval(page) -> list:
     return propostas_pag
 
 def extrair_arval_completo(page) -> list:
-    page.goto("https://arval.pt/profissionais-e-pequenas-empresas/ofertas-renting", timeout=45000, wait_until="domcontentloaded")
+    page.goto("https://arval.pt", timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
-    page.wait_for_timeout(4000)
+    page.wait_for_timeout(2000)
 
-    # Se redirecionar para a home, clica no menu "Ofertas de Renting"
+    # Clicar no menu "Ofertas de Renting" ou ir para o URL depois de criar sessão
+    try:
+        menu_ofertas = page.locator("a:has-text('Ofertas de Renting'), a:has-text('Renting carros')").first
+        if menu_ofertas.is_visible(timeout=3000):
+            menu_ofertas.click()
+            page.wait_for_timeout(3000)
+    except:
+        pass
+
     if page.locator("a.offer-apollo-list").count() == 0:
         page.goto(URL_ARVAL, timeout=45000, wait_until="domcontentloaded")
-        aceitar_cookies(page)
         page.wait_for_timeout(4000)
 
     print("URL efetivo Arval:", page.url, "| Cartões detetados na Pág 1:", page.locator("a.offer-apollo-list").count())
+
 
     todas_propostas = []
     vistos = set()
