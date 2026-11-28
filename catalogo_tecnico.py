@@ -64,12 +64,15 @@ def eh_comercial(modelo: str) -> bool:
     modelo_lower = modelo.lower()
     return any(com in modelo_lower for com in MODELOS_COMERCIAIS_IGNORAR)
 
-def obter_ficha_tecnica(modelo: str) -> dict:
-    chaves_ordenadas = sorted(BASE_TECNICA.keys(), key=len, reverse=True)
-    for chave in chaves_ordenadas:
-        if re.search(rf'\b{re.escape(chave.lower())}\b', modelo.lower()) or chave.lower() in modelo.lower():
-            return BASE_TECNICA[chave]
-    return {"seg": "N/D", "mala": 0, "frunk": 0, "wltp": 0, "dc": 0, "ac": 0, "cam360": "Não", "conforto": 5.0, "insonorizacao": 5.0}
+def identificar_viatura(bloco_texto: str) -> dict:
+    tl = bloco_texto.lower()
+    for chave in sorted(BASE_TECNICA.keys(), key=len, reverse=True):
+        if chave.lower() in tl:
+            d = BASE_TECNICA[chave].copy()
+            if "nome" not in d:
+                d["nome"] = chave
+            return d
+    return None
 
 def calcular_renda_sem_iva(texto_preco: str, texto_contexto: str = "") -> float:
     limpo = texto_preco.replace(" ", "").replace("\xa0", "")
