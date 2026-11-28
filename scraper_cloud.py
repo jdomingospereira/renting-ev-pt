@@ -71,7 +71,7 @@ BASE_TECNICA = {
     "i4": {"nome": "BMW i4", "seg": "D", "mala": 470, "frunk": 0, "wltp": 590, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 9.1},
     "polestar 2": {"nome": "Polestar 2", "seg": "D", "mala": 405, "frunk": 41, "wltp": 659, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.8},
     "seal": {"nome": "BYD Seal", "seg": "D", "mala": 400, "frunk": 53, "wltp": 570, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8},
-       "id.4": {"nome": "VW ID.4", "seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
+    "id.4": {"nome": "VW ID.4", "seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
     "model y": {"nome": "Tesla Model Y", "seg": "D-SUV", "mala": 854, "frunk": 117, "wltp": 533, "dc": 250, "ac": 11, "cam360": "Não", "conforto": 8.2, "insonorizacao": 8.7},
     "enyaq": {"nome": "Skoda Enyaq", "seg": "D-SUV", "mala": 585, "frunk": 0, "wltp": 565, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.8},
     "ioniq 5": {"nome": "Hyundai Ioniq 5", "seg": "D-SUV", "mala": 520, "frunk": 57, "wltp": 570, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.9},
@@ -194,39 +194,53 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     return propostas
 
 def extrair_ayvens(page) -> list:
-    url_real = "https://ayvens.com"
-    page.goto(via_proxy(url_real), timeout=45000, wait_until="domcontentloaded")
+    url_base = "https://ayvens.com"
+    page.goto(url_base, timeout=45000, wait_until="networkidle")
+    page.wait_for_timeout(3000)
+
+    if "select your location" in page.locator("body").inner_text().lower():
+        try:
+            page.locator("text=Portugal").first.click(timeout=5000)
+            page.wait_for_timeout(4000)
+            page.goto(url_base, timeout=45000, wait_until="networkidle")
+            page.wait_for_timeout(3000)
+        except Exception as e:
+            print("Ayvens clique país:", e)
+
+    aceitar_cookies(page)
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     page.wait_for_timeout(3000)
     texto = page.locator("body").inner_text()
-    print("Ayvens via Proxy PT | Euros:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "Ayvens", url_real, exigir_eletrico=False)
+    print("Ayvens URL:", page.url, "| Euros:", texto.count("€"), "| Amostra:", repr(texto[:180]))
+    return extrair_de_texto_completo(texto, "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
     url = "https://arval.pt"
-    page.goto(url, timeout=45000, wait_until="domcontentloaded")
+    page.goto(url, timeout=45000, wait_until="networkidle")
     aceitar_cookies(page)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(4000)
     for _ in range(4):
         try:
             ver_mais = page.locator("button:has-text('Ver mais'), a:has-text('Mostrar mais')").first
-            if ver_mais.is_visible(timeout=1000):
+            if ver_mais.is_visible(timeout=1500):
                 ver_mais.click()
-                page.wait_for_timeout(1200)
+                page.wait_for_timeout(1500)
             else:
                 break
         except:
             break
     texto = page.locator("body").inner_text()
-    print("Arval direto | Euros:", texto.count("€"))
+    print("Arval URL:", page.url, "| Euros:", texto.count("€"))
     return extrair_de_texto_completo(texto, "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
     url_real = "https://kinto-mobility.eu"
-    page.goto(via_proxy(url_real), timeout=45000, wait_until="domcontentloaded")
+    page.goto(url_real, timeout=45000, wait_until="networkidle")
+    aceitar_cookies(page)
     page.wait_for_timeout(3000)
     texto = page.locator("body").inner_text()
-    print("KINTO via Proxy PT | Euros:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "KINTO", url_real, exigir_eletrico=True)
+    print("KINTO URL:", page.url, "| Euros:", texto.count("€"), "| Amostra:", repr(texto[:180]))
+    return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
 
 def correr():
     novas = []
