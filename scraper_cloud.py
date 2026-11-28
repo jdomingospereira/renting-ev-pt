@@ -195,30 +195,46 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
 
 def extrair_ayvens(page) -> list:
     url_base = "https://ayvens.com"
-    page.goto(url_base, timeout=45000, wait_until="networkidle")
+    page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
 
-    if "select your location" in page.locator("body").inner_text().lower():
+    if "select-country-language" in page.url or "select your location" in page.locator("body").inner_text().lower():
         try:
             page.locator("text=Portugal").first.click(timeout=5000)
+            page.wait_for_timeout(1500)
+            # Na Ayvens, clicar em Portugal abre a escolha de idioma (Português / Portuguese)
+            for lang in ["Português", "Portuguese", "PT"]:
+                btn_lang = page.locator(f"a:has-text('{lang}')").first
+                if btn_lang.is_visible(timeout=1500):
+                    btn_lang.click()
+                    page.wait_for_timeout(3000)
+                    break
+            page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
             page.wait_for_timeout(4000)
-            page.goto(url_base, timeout=45000, wait_until="networkidle")
-            page.wait_for_timeout(3000)
         except Exception as e:
-            print("Ayvens clique país:", e)
+            print("Ayvens clique país/idioma:", e)
 
     aceitar_cookies(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     page.wait_for_timeout(3000)
     texto = page.locator("body").inner_text()
-    print("Ayvens URL:", page.url, "| Euros:", texto.count("€"), "| Amostra:", repr(texto[:180]))
+    print("Ayvens URL:", page.url, "| Euros:", texto.count("€"))
     return extrair_de_texto_completo(texto, "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
     url = "https://arval.pt"
-    page.goto(url, timeout=45000, wait_until="networkidle")
+    page.goto(url, timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
     page.wait_for_timeout(4000)
+    if "€" not in page.locator("body").inner_text():
+        page.goto("https://arval.pt", timeout=45000, wait_until="domcontentloaded")
+        aceitar_cookies(page)
+        page.wait_for_timeout(3000)
+        try:
+            page.locator("a:has-text('Ofertas'), a:has-text('Renting')").first.click(timeout=4000)
+            page.wait_for_timeout(3000)
+        except:
+            pass
     for _ in range(4):
         try:
             ver_mais = page.locator("button:has-text('Ver mais'), a:has-text('Mostrar mais')").first
@@ -231,15 +247,36 @@ def extrair_arval(page) -> list:
             break
     texto = page.locator("body").inner_text()
     print("Arval URL:", page.url, "| Euros:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "Arval", url, exigir_eletrico=True)
+    return extrair_de_texto_completo(texto, "Arval", page.url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
     url_real = "https://kinto-mobility.eu"
-    page.goto(url_real, timeout=45000, wait_until="networkidle")
+    page.goto(url_real, timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
     page.wait_for_timeout(3000)
+
+    if "/eu/en" in page.url:
+        try:
+            # Clicar no botão EN no topo que vimos na amostra
+            page.locator("button:has-text('EN'), a:has-text('EN')").first.click(timeout=3000)
+            page.wait_for_timeout(1500)
+            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=4000)
+            page.wait_for_timeout(3000)
+            page.goto(url_real, timeout=45000, wait_until="domcontentloaded")
+            page.wait_for_timeout(3000)
+        except Exception as e:
+            print("KINTO clique país:", e)
+
+    try:
+        filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
+        if filtro_ev.is_visible(timeout=1500):
+            filtro_ev.click()
+            page.wait_for_timeout(2000)
+    except:
+        pass
+
     texto = page.locator("body").inner_text()
-    print("KINTO URL:", page.url, "| Euros:", texto.count("€"), "| Amostra:", repr(texto[:180]))
+    print("KINTO URL:", page.url, "| Euros:", texto.count("€"))
     return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
 
 def correr():
