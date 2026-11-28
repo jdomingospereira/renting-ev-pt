@@ -105,84 +105,98 @@ def aceitar_cookies(page):
         except:
             pass
 
-def extrair_pagina_arval(texto_pagina: str) -> list:
-    linhas = [l.strip() for l in texto_pagina.split("\n") if len(l.strip()) > 1]
+import json
+
+def extrair_cartoes_json_arval(page) -> list:
     propostas_pag = []
+    cartoes = page.locator("a.offer-apollo-list, a[data-gtm-ga4-options]").all()
+    for c in cartoes:
+        try:
+            raw_json = c.get_attribute("data-gtm-ga4-options")
+            href = c.get_attribute("href") or URL_ARVAL
+            if not raw_json:
+                continue
+            dados_gtm = json.loads(raw_json)
+            items = dados_gtm.get("ecommerce", {}).get("items", [])
+            if not items:
+                continue
+            item = items[0] if isinstance(items, list) else items
 
-    for i, linha in enumerate(linhas):
-        if "100%" not in linha or "€" in linha:
+            energia = str(item.get("item_energy", "")).lower()
+            if "elétrico" not in energia and "eletrico" not in energia:
+                continue
+
+            marca = str(item.get("item_brand", "")).strip()
+            modelo = str(item.get("item_name", "")).strip()
+            variante = str(item.get("item_variant", "")).strip()
+            modelo_completo = f"{marca} {modelo}".strip()
+
+            if eh_comercial(modelo_completo + " " + variante):
+                continue
+
+            renda = float(item.get("price", 0))
+            if renda < 120 or renda > 2500:
+                continue
+
+            km_anuais = int(float(item.get("item_mileage", 10000)))
+            m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', variante, re.IGNORECASE)
+            wltp_cartao = int(m_aut.group(1)) if m_aut else 0
+
+            ficha = obter_ficha_tecnica(modelo_completo)
+            link_final = href if href.startswith("http") else "https://arval.pt" + href
+
+            propostas_pag.append({
+                "Data": datetime.now().strftime("%Y-%m-%d"),
+                "Operador": "Arval",
+                "Modelo": f"{modelo_completo} ({variante})" if variante else modelo_completo,
+                "Segmento": ficha["seg"],
+                "Renda sem IVA (€)": round(renda, 2),
+                "Tem Seguro": "Sim",
+                "Km Anuais": km_anuais,
+                "Mala Chapeleira (L)": ficha["mala"],
+                "Frunk (L)": ficha["frunk"],
+                "WLTP Comb. (km)": wltp_cartao if wltp_cartao > 0 else ficha["wltp"],
+                "Carga DC (kW)": ficha["dc"],
+                "Carga AC (kW)": ficha["ac"],
+                "Câmara 360º": ficha["cam360"],
+                "Conforto (1-10)": ficha["conforto"],
+                "Insonorização (1-10)": ficha["insonorizacao"],
+                "URL": link_final
+            })
+        except Exception:
             continue
-
-        tl = linha.lower()
-        if any(h in tl for h in ["phev", "híbrido", "hybrid", "plug-in"]) or eh_comercial(linha):
-            continue
-
-        bloco = linhas[i : min(len(linhas), i + 7)]
-        bloco_texto = " | ".join(bloco)
-
-        renda = 0.0
-        for b in bloco[1:]:
-            if "€" in b:
-                m_preco = re.search(r'(\d+(?:[.,]\d+)?)', b.replace(" ", ""))
-                if m_preco:
-                    renda = float(m_preco.group(1).replace(".", "").replace(",", "."))
-                    break
-
-        if renda < 120 or renda > 2500:
-            continue
-
-        m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', bloco_texto, re.IGNORECASE)
-        wltp_cartao = int(m_aut.group(1)) if m_aut else 0
-
-        m_km = re.search(r'(\d{2,3})[\.\s]?(\d{3})\s*km', bloco_texto, re.IGNORECASE)
-        km_anuais = int(m_km.group(1) + m_km.group(2)) if m_km else 10000
-
-        modelo_limpo = re.sub(r'\s*[-–]\s*100%\s*el[eé]trico.*', '', linha, flags=re.IGNORECASE).strip()
-        ficha = obter_ficha_tecnica(modelo_limpo)
-
-        propostas_pag.append({
-            "Data": datetime.now().strftime("%Y-%m-%d"),
-            "Operador": "Arval",
-            "Modelo": modelo_limpo,
-            "Segmento": ficha["seg"],
-            "Renda sem IVA (€)": round(renda, 2),
-            "Tem Seguro": "Sim",
-            "Km Anuais": km_anuais,
-            "Mala Chapeleira (L)": ficha["mala"],
-            "Frunk (L)": ficha["frunk"],
-            "WLTP Comb. (km)": wltp_cartao if wltp_cartao > 0 else ficha["wltp"],
-            "Carga DC (kW)": ficha["dc"],
-            "Carga AC (kW)": ficha["ac"],
-            "Câmara 360º": ficha["cam360"],
-            "Conforto (1-10)": ficha["conforto"],
-            "Insonorização (1-10)": ficha["insonorizacao"],
-            "URL": URL_ARVAL
-        })
     return propostas_pag
 
 def extrair_arval_completo(page) -> list:
-    page.goto(URL_ARVAL, timeout=45000, wait_until="domcontentloaded")
+    page.goto("https://arval.pt/profissionais-e-pequenas-empresas/ofertas-renting", timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(4000)
+
+    # Se redirecionar para a home, clica no menu "Ofertas de Renting"
+    if page.locator("a.offer-apollo-list").count() == 0:
+        page.goto(URL_ARVAL, timeout=45000, wait_until="domcontentloaded")
+        aceitar_cookies(page)
+        page.wait_for_timeout(4000)
+
+    print("URL efetivo Arval:", page.url, "| Cartões detetados na Pág 1:", page.locator("a.offer-apollo-list").count())
 
     todas_propostas = []
     vistos = set()
     assinatura_anterior = ""
 
     for num_pag in range(1, 20):
-        page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.7)")
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.75)")
         page.wait_for_timeout(1500)
 
-        texto_atual = page.locator("body").inner_text()
-        linhas_carros = [l.strip() for l in texto_atual.split("\n") if "€" in l]
-        assinatura_atual = "|".join(linhas_carros[:3])
+        novos_pag = extrair_cartoes_json_arval(page)
+        assinatura_atual = "|".join([p["Modelo"] + str(p["Renda sem IVA (€)"]) for p in novos_pag[:3]])
 
-        if assinatura_atual == assinatura_anterior and num_pag > 1:
+        if assinatura_atual and assinatura_atual == assinatura_anterior and num_pag > 1:
             print(f"Fim da paginação detetado na página {num_pag}.")
             break
-        assinatura_anterior = assinatura_atual
+        if assinatura_atual:
+            assinatura_anterior = assinatura_atual
 
-        novos_pag = extrair_pagina_arval(texto_atual)
         adicionados = 0
         for p in novos_pag:
             chave = f"{p['Modelo']}_{p['Renda sem IVA (€)']}_{p['Km Anuais']}"
@@ -191,15 +205,16 @@ def extrair_arval_completo(page) -> list:
                 todas_propostas.append(p)
                 adicionados += 1
 
-        print(f"Página {num_pag}: +{adicionados} novos elétricos (Total acumulado: {len(todas_propostas)})")
+        print(f"Página {num_pag}: +{adicionados} novos 100% elétricos (Total: {len(todas_propostas)})")
 
+        # Clicar no botão seta direita (→) da paginação
         try:
-            btn_dir = page.locator("button:has-text('→'), a:has-text('→'), [aria-label*='Next'], [aria-label*='Seguinte'], .pagination-next a, .pagination-next button").last
-            if btn_dir.is_visible(timeout=2000) and btn_dir.is_enabled():
+            btn_dir = page.locator("a:has-text('→'), button:has-text('→')").last
+            if btn_dir.is_visible(timeout=2000):
                 btn_dir.click()
-                page.wait_for_timeout(2500)
+                page.wait_for_timeout(3000)
             else:
-                print("Botão → não disponível/ativo. Fim.")
+                print("Seta → não visível. Fim.")
                 break
         except Exception as e:
             print(f"Fim da navegação ({e})")
