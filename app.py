@@ -6,31 +6,54 @@ import os
 
 st.set_page_config(page_title="Renting EV Portugal", page_icon="⚡", layout="wide")
 
-FICHEIRO_DADOS = "historico_renting.csv"
+FICHEIRO_LOCAL = "historico_renting.csv"
 
 st.title("⚡ Comparador Renting 100% Elétrico (PT)")
 
 col_btn1, col_btn2 = st.columns(2)
 with col_btn1:
     if st.button("🔄 Atualizar Dados Agora", use_container_width=True, type="primary"):
-        token = st.secrets.get("GITHUB_TOKEN", "")
-        repo = st.secrets.get("GITHUB_REPO", "")
+        token = st.secrets.get("GITHUB_TOKEN", "").strip()
+        repo = st.secrets.get("GITHUB_REPO", "").strip()
         if token and repo:
             url_api = f"https://github.com{repo}/actions/workflows/atualizar.yml/dispatches"
-            headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.v3+json"}
-            resp = requests.post(url_api, json={"ref": "main"}, headers=headers)
-            if resp.status_code == 204:
-                st.success("Extração iniciada na nuvem! Aguarda ~1 minuto e recarrega a página.")
-            else:
-                st.error(f"Erro ao disparar: {resp.status_code}")
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28"
+            }
+            try:
+                resp = requests.post(url_api, json={"ref": "main"}, headers=headers, timeout=15)
+                if resp.status_code == 204:
+                    st.success("✅ Extração iniciada! Aguarda ~1 minuto e toca no botão abaixo para recarregar.")
+                elif resp.status_code == 404:
+                    st.error(f"Repositório ou workflow não encontrado ({repo}). Verifica o GITHUB_REPO nos Secrets.")
+                elif resp.status_code == 401:
+                    st.error("Token inválido ou expirado. Verifica o GITHUB_TOKEN nos Secrets.")
+                else:
+                    st.error(f"Resposta inesperada do GitHub: {resp.status_code}")
+            except Exception as e:
+                st.warning(f"Falha temporária de ligação ao GitHub. Tenta novamente em segundos. ({e})")
         else:
             st.warning("Configura GITHUB_TOKEN e GITHUB_REPO nos Secrets do Streamlit.")
 
-if not os.path.exists(FICHEIRO_DADOS):
-    st.info("Ainda não existem dados extraídos. Vai ao separador Actions no GitHub e corre o workflow pela primeira vez.")
+# Ler sempre a versão mais fresca diretamente do GitHub (com fallback para ficheiro local)
+repo_cfg = st.secrets.get("GITHUB_REPO", "jdomingosp/renting-ev-pt").strip()
+url_csv_raw = f"https://githubusercontent.com{repo_cfg}/main/historico_renting.csv"
+
+try:
+    df_historico = pd.read_csv(url_csv_raw)
+except Exception:
+    if os.path.exists(FICHEIRO_LOCAL):
+        df_historico = pd.read_csv(FICHEIRO_LOCAL)
+    else:
+        st.info("Ainda não existem dados extraídos. Corre o workflow no GitHub pela primeira vez.")
+        st.stop()
+
+if df_historico.empty:
+    st.info("O ficheiro de histórico ainda está vazio.")
     st.stop()
 
-df_historico = pd.read_csv(FICHEIRO_DADOS)
 ultima_data = df_historico["Data"].max()
 df_atual = df_historico[df_historico["Data"] == ultima_data].copy()
 
@@ -52,9 +75,9 @@ with st.expander("🎯 APERTAR (Filtros Eliminatórios)", expanded=True):
         so_cam360 = st.checkbox("Exigir Câmara 360º", value=False)
     with c2:
         wltp_min = st.number_input("Autonomia WLTP Mín. (km)", min_value=0, max_value=1000, value=400, step=25)
-        segmentos_disp = sorted(df_atual["Segmento"].unique().tolist())
+        segmentos_disp = sorted(df_atual["Segmento"].astype(str).unique().tolist())
         segs_escolhidos = st.multiselect("Segmentos", segmentos_disp, default=segmentos_disp)
-        operadores_disp = sorted(df_atual["Operador"].unique().tolist())
+        operadores_disp = sorted(df_atual["Operador"].astype(str).unique().tolist())
         ops_escolhidos = st.multiselect("Operadores", operadores_disp, default=operadores_disp)
 
 with st.expander("⚖️ PONTUAR (Pesos da Tua Preferência)", expanded=False):
@@ -68,8 +91,8 @@ df_filtrado = df_atual[
     (df_atual["Renda sem IVA (€)"] <= renda_max) &
     (df_atual["Mala Chapeleira (L)"] >= mala_min) &
     (df_atual["WLTP Comb. (km)"] >= wltp_min) &
-    (df_atual["Segmento"].isin(segs_escolhidos)) &
-    (df_atual["Operador"].isin(ops_escolhidos))
+    (df_atual["Segmento"].astype(str).isin(segs_escolhidos)) &
+    (df_atual["Operador"].astype(str).isin(ops_escolhidos))
 ].copy()
 
 if so_cam360:
@@ -103,6 +126,6 @@ colunas_visiveis = [
 st.dataframe(df_filtrado[colunas_visiveis], use_container_width=True, hide_index=True)
 
 st.subheader("📈 Evolução de Preços no Tempo")
-modelo_hist = st.selectbox("Escolhe um modelo para ver o histórico de rendas:", sorted(df_historico["Modelo"].unique()))
+modelo_hist = st.selectbox("Escolhe um modelo para ver o histórico de rendas:", sorted(df_historico["Modelo"].astype(str).unique()))
 df_m = df_historico[df_historico["Modelo"] == modelo_hist].pivot_table(index="Data", columns="Operador", values="Renda sem IVA (€)")
 st.line_chart(df_m)
