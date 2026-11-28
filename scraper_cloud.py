@@ -198,21 +198,18 @@ def extrair_ayvens(page) -> list:
     page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
 
-    if "select-country-language" in page.url or "select your location" in page.locator("body").inner_text().lower():
+    if "select-country-language" in page.url:
         try:
-            page.locator("text=Portugal").first.click(timeout=5000)
-            page.wait_for_timeout(1500)
-            # Na Ayvens, clicar em Portugal abre a escolha de idioma (Português / Portuguese)
-            for lang in ["Português", "Portuguese", "PT"]:
-                btn_lang = page.locator(f"a:has-text('{lang}')").first
-                if btn_lang.is_visible(timeout=1500):
-                    btn_lang.click()
-                    page.wait_for_timeout(3000)
-                    break
+            # Procura diretamente o link que aponta para /pt-pt/ dentro da página de seleção de país
+            link_pt = page.locator("a[href*='pt-pt']").first
+            href = link_pt.get_attribute("href")
+            if href:
+                page.goto(href if href.startswith("http") else "https://ayvens.com" + href, timeout=45000)
+                page.wait_for_timeout(3000)
             page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
             page.wait_for_timeout(4000)
         except Exception as e:
-            print("Ayvens clique país/idioma:", e)
+            print("Ayvens link pt-pt:", e)
 
     aceitar_cookies(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
@@ -222,19 +219,11 @@ def extrair_ayvens(page) -> list:
     return extrair_de_texto_completo(texto, "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
+    # Voltar ao URL exato que ontem extraiu as 4 propostas reais com sucesso!
     url = "https://arval.pt"
     page.goto(url, timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
     page.wait_for_timeout(4000)
-    if "€" not in page.locator("body").inner_text():
-        page.goto("https://arval.pt", timeout=45000, wait_until="domcontentloaded")
-        aceitar_cookies(page)
-        page.wait_for_timeout(3000)
-        try:
-            page.locator("a:has-text('Ofertas'), a:has-text('Renting')").first.click(timeout=4000)
-            page.wait_for_timeout(3000)
-        except:
-            pass
     for _ in range(4):
         try:
             ver_mais = page.locator("button:has-text('Ver mais'), a:has-text('Mostrar mais')").first
@@ -247,7 +236,7 @@ def extrair_arval(page) -> list:
             break
     texto = page.locator("body").inner_text()
     print("Arval URL:", page.url, "| Euros:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "Arval", page.url, exigir_eletrico=True)
+    return extrair_de_texto_completo(texto, "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
     url_real = "https://kinto-mobility.eu"
@@ -257,10 +246,10 @@ def extrair_kinto(page) -> list:
 
     if "/eu/en" in page.url:
         try:
-            # Clicar no botão EN no topo que vimos na amostra
-            page.locator("button:has-text('EN'), a:has-text('EN')").first.click(timeout=3000)
+            # exact=True evita clicar em "Skip to Main ContENt" e clica mesmo no seletor "EN"
+            page.get_by_text("EN", exact=True).first.click(timeout=3000)
             page.wait_for_timeout(1500)
-            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=4000)
+            page.get_by_text("Portugal", exact=False).first.click(timeout=4000)
             page.wait_for_timeout(3000)
             page.goto(url_real, timeout=45000, wait_until="domcontentloaded")
             page.wait_for_timeout(3000)
