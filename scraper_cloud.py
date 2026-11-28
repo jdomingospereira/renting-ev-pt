@@ -194,40 +194,127 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
 def extrair_ayvens(page) -> list:
     url_base = "https://ayvens.com"
     page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
-    page.wait_for_timeout(4000)
+    page.wait_for_timeout(3000)
 
     if "select your location" in page.locator("body").inner_text().lower():
         try:
-            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=8000)
-            page.wait_for_timeout(4000)
+            page.get_by_text("Portugal", exact=True).first.click(timeout=5000)
+            page.wait_for_timeout(3000)
             page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
-            page.wait_for_timeout(4000)
+            page.wait_for_timeout(3000)
         except Exception as e:
             print(f"Ayvens país: {e}")
 
     aceitar_cookies(page)
-    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    page.wait_for_timeout(3000)
-    print("Ayvens URL:", page.url)
-    return extrair_de_texto_completo(page.locator("body").inner_text(), "Ayvens", page.url, exigir_eletrico=False)
+    for pos in ["0.3", "0.6", "1.0"]:
+        page.evaluate(f"window.scrollTo(0, document.body.scrollHeight * {pos})")
+        page.wait_for_timeout(1200)
+
+    texto = page.locator("body").inner_text()
+    print("Ayvens URL:", page.url, "| Euros encontrados:", texto.count("€"))
+    return extrair_de_texto_completo(texto, "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
     url = "https://arval.pt"
-    page.goto(url, timeout=25000, wait_until="domcontentloaded")
+    page.goto(url, timeout=45000, wait_until="domcontentloaded")
     aceitar_cookies(page)
-    page.wait_for_timeout(2500)
-    for _ in range(3):
+    page.wait_for_timeout(3000)
+    for _ in range(4):
         try:
             ver_mais = page.locator("button:has-text('Ver mais'), a:has-text('Mostrar mais')").first
             if ver_mais.is_visible(timeout=1000):
                 ver_mais.click()
-                page.wait_for_timeout(1000)
+                page.wait_for_timeout(1200)
             else:
                 break
         except:
             break
-    print("Arval URL:", page.url)
-    return extrair_de_texto_completo(page.locator("body").inner_text(), "Arval", url, exigir_eletrico=True)
+    texto = page.locator("body").inner_text()
+    print("Arval URL:", page.url, "| Euros encontrados:", texto.count("€"))
+    return extrair_de_texto_completo(texto, "Arval", url, exigir_eletrico=True)
+
+def extrair_kinto(page) -> list:
+    url_catalogo = "https://kinto-mobility.eu"
+    page.goto(url_catalogo, timeout=45000, wait_until="domcontentloaded")
+    aceitar_cookies(page)
+    page.wait_for_timeout(3000)
+
+    if "/eu/en" in page.url:
+        try:
+            page.locator("button:has-text('EU'), a:has-text('EU'), [aria-label*='country'], [aria-label*='region']").first.click(timeout=3000)
+            page.wait_for_timeout(1500)
+            page.get_by_text("Portugal", exact=False).first.click(timeout=4000)
+            page.wait_for_timeout(3000)
+            page.goto(url_catalogo, timeout=45000, wait_until="domcontentloaded")
+            page.wait_for_timeout(3000)
+        except Exception as e:
+            print(f"KINTO país: {e}")
+
+    try:
+        filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
+        if filtro_ev.is_visible(timeout=1500):
+            filtro_ev.click()
+            page.wait_for_timeout(2000)
+    except:
+        pass
+
+    texto = page.locator("body").inner_text()
+    print("KINTO URL:", page.url, "| Euros encontrados:", texto.count("€"))
+    return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
+
+def correr():
+    novas = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
+        )
+        context = browser.new_context(
+            viewport={"width": 1366, "height": 768},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            locale="pt-PT",
+            timezone_id="Europe/Lisbon",
+            geolocation={"latitude": 38.7223, "longitude": -9.1393},
+            permissions=["geolocation"]
+        )
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+        page = context.new_page()
+
+        for nome, fn in [("Ayvens", extrair_ayvens), ("Arval", extrair_arval), ("KINTO", extrair_kinto)]:
+            try:
+                dados = fn(page)
+                if dados:
+                    novas.append(pd.DataFrame(dados))
+                print(f"--> {nome}: {len(dados)} propostas extraídas.")
+            except Exception as e:
+                print(f"--> Erro {nome}: {e}")
+        browser.close()
+
+    if novas:
+        df_hoje = pd.concat(novas, ignore_index=True)
+        data_hoje = str(next(iter(df_hoje["Data"])))
+        if os.path.exists(FICHEIRO_DADOS):
+            df_antigo = pd.read_csv(FICHEIRO_DADOS)
+            if not df_antigo.empty:
+                df_antigo = df_antigo[df_antigo["Data"] != data_hoje]
+            variacoes = []
+            for _, r in df_hoje.iterrows():
+                h = df_antigo[(df_antigo["Operador"] == r["Operador"]) & (df_antigo["Modelo"] == r["Modelo"]) & (df_antigo["Km Anuais"] == r["Km Anuais"])] if not df_antigo.empty else pd.DataFrame()
+                if not h.empty:
+                    ult = float(next(iter(h.sort_values("Data", ascending=False)["Renda sem IVA (€)"])))
+                    variacoes.append(round(r["Renda sem IVA (€)"] - ult, 2))
+                else:
+                    variacoes.append(0.0)
+            df_hoje["Variação (€)"] = variacoes
+            df_final = pd.concat([df_hoje, df_antigo], ignore_index=True)
+        else:
+            df_hoje["Variação (€)"] = 0.0
+            df_final = df_hoje
+        df_final.to_csv(FICHEIRO_DADOS, index=False)
+        print(f"Sucesso! {len(df_hoje)} propostas gravadas em {FICHEIRO_DADOS}.")
+
+if __name__ == "__main__":
+    correr()
 
 def extrair_kinto(page) -> list:
     page.goto("https://kinto-mobility.eu", timeout=25000, wait_until="domcontentloaded")
