@@ -193,21 +193,21 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
 
 def extrair_ayvens(page) -> list:
     url_base = "https://ayvens.com"
-    page.goto(url_base, timeout=25000, wait_until="domcontentloaded")
-    page.wait_for_timeout(2000)
+    page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
+    page.wait_for_timeout(4000)
 
     if "select your location" in page.locator("body").inner_text().lower():
         try:
-            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=5000)
-            page.wait_for_timeout(2500)
-            page.goto(url_base, timeout=25000, wait_until="domcontentloaded")
-            page.wait_for_timeout(2500)
+            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=8000)
+            page.wait_for_timeout(4000)
+            page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
+            page.wait_for_timeout(4000)
         except Exception as e:
             print(f"Ayvens país: {e}")
 
     aceitar_cookies(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(3000)
     print("Ayvens URL:", page.url)
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Ayvens", page.url, exigir_eletrico=False)
 
