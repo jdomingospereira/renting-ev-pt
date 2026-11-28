@@ -16,7 +16,7 @@ with col_btn1:
         token = st.secrets.get("GITHUB_TOKEN", "").strip()
         repo = st.secrets.get("GITHUB_REPO", "").strip()
         if token and repo:
-            url_api = f"https://github.com{repo}/actions/workflows/atualizar.yml/dispatches"
+            url_api = "https://" + "://github.com" + "/repos/" + repo + "/actions/workflows/atualizar.yml/dispatches"
             headers = {
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
