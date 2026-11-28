@@ -1,11 +1,15 @@
 import os
 import re
+import json
+import urllib.parse
+import requests
 import pandas as pd
-from playwright.sync_api import sync_playwright
+from bs4 import BeautifulSoup
 from datetime import datetime
 
 FICHEIRO_DADOS = "historico_renting.csv"
-URL_ARVAL = "https://arval.pt"
+PROXY_PT = "https://proxy-pt" + chr(46) + "jdomingospereira" + chr(46) + "workers" + chr(46) + "dev/?url="
+URL_ARVAL_BASE = "https://arval.pt"
 
 MODELOS_COMERCIAIS_IGNORAR = [
     "kangoo", "partner", "berlingo", "proace", "caddy", "e-vito", "vito",
@@ -54,14 +58,14 @@ BASE_TECNICA = {
     "c40": {"seg": "C-SUV", "mala": 404, "frunk": 31, "wltp": 580, "dc": 200, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.5},
     "scenic": {"seg": "C-SUV", "mala": 545, "frunk": 0, "wltp": 625, "dc": 150, "ac": 22, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
     "e-3008": {"seg": "C-SUV", "mala": 520, "frunk": 0, "wltp": 527, "dc": 160, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.5},
-    "explorer": {"seg": "C-SUV", "mala": 450, "frunk": 0, "wltp": 602, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 8.4, "insonorizacao": 8.3},
+    "explorer": {"seg": "C-SUV", "mala": 450, "frunk": 0, "wltp": 602, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 8.4, "insonorizacao": 8.3}
+}
+BASE_TECNICA.update({
     "model 3": {"seg": "D", "mala": 594, "frunk": 88, "wltp": 513, "dc": 170, "ac": 11, "cam360": "Não", "conforto": 8.4, "insonorizacao": 8.9},
     "ioniq 6": {"seg": "D", "mala": 401, "frunk": 45, "wltp": 614, "dc": 233, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 9.0},
     "i4": {"seg": "D", "mala": 470, "frunk": 0, "wltp": 590, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 9.1},
     "polestar 2": {"seg": "D", "mala": 405, "frunk": 41, "wltp": 659, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.8},
-    "seal": {"seg": "D", "mala": 400, "frunk": 53, "wltp": 570, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8}
-}
-BASE_TECNICA.update({
+    "seal": {"seg": "D", "mala": 400, "frunk": 53, "wltp": 570, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8},
     "id.4": {"seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
     "model y": {"seg": "D-SUV", "mala": 854, "frunk": 117, "wltp": 533, "dc": 250, "ac": 11, "cam360": "Não", "conforto": 8.2, "insonorizacao": 8.7},
     "enyaq": {"seg": "D-SUV", "mala": 585, "frunk": 0, "wltp": 565, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.8},
@@ -83,6 +87,9 @@ BASE_TECNICA.update({
     "e-tron": {"seg": "E-SUV", "mala": 660, "frunk": 60, "wltp": 582, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
     "id. buzz": {"seg": "MPV", "mala": 1121, "frunk": 0, "wltp": 461, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.6}
 })
+def via_proxy(url_destino: str) -> str:
+    return PROXY_PT + urllib.parse.quote(url_destino, safe="")
+
 def eh_comercial(texto: str) -> bool:
     tl = texto.lower()
     return any(com in tl for com in MODELOS_COMERCIAIS_IGNORAR)
@@ -94,150 +101,102 @@ def obter_ficha_tecnica(texto_modelo: str) -> dict:
             return BASE_TECNICA[chave]
     return {"seg": "N/D", "mala": 0, "frunk": 0, "wltp": 0, "dc": 0, "ac": 0, "cam360": "Não", "conforto": 5.0, "insonorizacao": 5.0}
 
-def aceitar_cookies(page):
-    for sel in ["#onetrust-accept-btn-handler", "button:has-text('Aceitar todos')", "button:has-text('Aceitar')", "button:has-text('Permitir')", ".cc-accept"]:
-        try:
-            btn = page.locator(sel).first
-            if btn.is_visible(timeout=1500):
-                btn.click()
-                page.wait_for_timeout(800)
-                break
-        except:
-            pass
-
-import json
-
-def extrair_cartoes_json_arval(page) -> list:
-    propostas_pag = []
-    cartoes = page.locator("a.offer-apollo-list, a[data-gtm-ga4-options]").all()
-    for c in cartoes:
-        try:
-            raw_json = c.get_attribute("data-gtm-ga4-options")
-            href = c.get_attribute("href") or URL_ARVAL
-            if not raw_json:
-                continue
-            dados_gtm = json.loads(raw_json)
-            items = dados_gtm.get("ecommerce", {}).get("items", [])
-            if not items:
-                continue
-            item = items[0] if isinstance(items, list) else items
-
-            energia = str(item.get("item_energy", "")).lower()
-            if "elétrico" not in energia and "eletrico" not in energia:
-                continue
-
-            marca = str(item.get("item_brand", "")).strip()
-            modelo = str(item.get("item_name", "")).strip()
-            variante = str(item.get("item_variant", "")).strip()
-            modelo_completo = f"{marca} {modelo}".strip()
-
-            if eh_comercial(modelo_completo + " " + variante):
-                continue
-
-            renda = float(item.get("price", 0))
-            if renda < 120 or renda > 2500:
-                continue
-
-            km_anuais = int(float(item.get("item_mileage", 10000)))
-            m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', variante, re.IGNORECASE)
-            wltp_cartao = int(m_aut.group(1)) if m_aut else 0
-
-            ficha = obter_ficha_tecnica(modelo_completo)
-            link_final = href if href.startswith("http") else "https://arval.pt" + href
-
-            propostas_pag.append({
-                "Data": datetime.now().strftime("%Y-%m-%d"),
-                "Operador": "Arval",
-                "Modelo": f"{modelo_completo} ({variante})" if variante else modelo_completo,
-                "Segmento": ficha["seg"],
-                "Renda sem IVA (€)": round(renda, 2),
-                "Tem Seguro": "Sim",
-                "Km Anuais": km_anuais,
-                "Mala Chapeleira (L)": ficha["mala"],
-                "Frunk (L)": ficha["frunk"],
-                "WLTP Comb. (km)": wltp_cartao if wltp_cartao > 0 else ficha["wltp"],
-                "Carga DC (kW)": ficha["dc"],
-                "Carga AC (kW)": ficha["ac"],
-                "Câmara 360º": ficha["cam360"],
-                "Conforto (1-10)": ficha["conforto"],
-                "Insonorização (1-10)": ficha["insonorizacao"],
-                "URL": link_final
-            })
-        except Exception:
-            continue
-    return propostas_pag
-
-def extrair_arval_completo(page) -> list:
-    page.goto("https://arval.pt", timeout=45000, wait_until="domcontentloaded")
-    aceitar_cookies(page)
-    page.wait_for_timeout(2000)
-
-    # Clicar no menu "Ofertas de Renting" ou ir para o URL depois de criar sessão
-    try:
-        menu_ofertas = page.locator("a:has-text('Ofertas de Renting'), a:has-text('Renting carros')").first
-        if menu_ofertas.is_visible(timeout=3000):
-            menu_ofertas.click()
-            page.wait_for_timeout(3000)
-    except:
-        pass
-
-    if page.locator("a.offer-apollo-list").count() == 0:
-        page.goto(URL_ARVAL, timeout=45000, wait_until="domcontentloaded")
-        page.wait_for_timeout(4000)
-
-    print("URL efetivo Arval:", page.url, "| Cartões detetados na Pág 1:", page.locator("a.offer-apollo-list").count())
-
-
+def extrair_arval_via_proxy() -> list:
     todas_propostas = []
     vistos = set()
     assinatura_anterior = ""
 
-    for num_pag in range(1, 20):
-        page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.75)")
-        page.wait_for_timeout(1500)
-
-        novos_pag = extrair_cartoes_json_arval(page)
-        assinatura_atual = "|".join([p["Modelo"] + str(p["Renda sem IVA (€)"]) for p in novos_pag[:3]])
-
-        if assinatura_atual and assinatura_atual == assinatura_anterior and num_pag > 1:
-            print(f"Fim da paginação detetado na página {num_pag}.")
-            break
-        if assinatura_atual:
-            assinatura_anterior = assinatura_atual
-
-        adicionados = 0
-        for p in novos_pag:
-            chave = f"{p['Modelo']}_{p['Renda sem IVA (€)']}_{p['Km Anuais']}"
-            if chave not in vistos:
-                vistos.add(chave)
-                todas_propostas.append(p)
-                adicionados += 1
-
-        print(f"Página {num_pag}: +{adicionados} novos 100% elétricos (Total: {len(todas_propostas)})")
-
-        # Clicar no botão seta direita (→) da paginação
+    for num_pag in range(0, 15):
+        url_pag = URL_ARVAL_BASE if num_pag == 0 else f"{URL_ARVAL_BASE}?page={num_pag}"
         try:
-            btn_dir = page.locator("a:has-text('→'), button:has-text('→')").last
-            if btn_dir.is_visible(timeout=2000):
-                btn_dir.click()
-                page.wait_for_timeout(3000)
-            else:
-                print("Seta → não visível. Fim.")
+            resp = requests.get(via_proxy(url_pag), timeout=30)
+            if resp.status_code != 200:
+                print(f"Página {num_pag + 1}: HTTP {resp.status_code}. Fim.")
                 break
         except Exception as e:
-            print(f"Fim da navegação ({e})")
+            print(f"Erro na página {num_pag + 1}: {e}")
             break
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        cartoes = soup.select("a[data-gtm-ga4-options]")
+        if not cartoes:
+            print(f"Página {num_pag + 1}: 0 cartões encontrados. Fim.")
+            break
+
+        assinatura_atual = "|".join([c.get("data-gtm-ga4-options", "")[:60] for c in cartoes[:3]])
+        if assinatura_atual == assinatura_anterior and num_pag > 0:
+            print(f"Página {num_pag + 1}: conteúdo repetido. Fim da paginação.")
+            break
+        assinatura_anterior = assinatura_atual
+
+        adicionados = 0
+        for c in cartoes:
+            try:
+                raw_json = c.get("data-gtm-ga4-options", "")
+                href = c.get("href", URL_ARVAL_BASE)
+                dados_gtm = json.loads(raw_json)
+                items = dados_gtm.get("ecommerce", {}).get("items", [])
+                if not items:
+                    continue
+                item = next(iter(items)) if isinstance(items, list) else items
+
+                energia = str(item.get("item_energy", "")).lower()
+                if "elétrico" not in energia and "eletrico" not in energia:
+                    continue
+
+                marca = str(item.get("item_brand", "")).strip()
+                modelo = str(item.get("item_name", "")).strip()
+                variante = str(item.get("item_variant", "")).strip()
+                modelo_completo = f"{marca} {modelo}".strip()
+
+                if eh_comercial(modelo_completo + " " + variante):
+                    continue
+
+                renda = float(item.get("price", 0))
+                if renda < 120 or renda > 2500:
+                    continue
+
+                km_anuais = int(float(item.get("item_mileage", 10000)))
+                m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', variante, re.IGNORECASE)
+                wltp_cartao = int(m_aut.group(1)) if m_aut else 0
+
+                ficha = obter_ficha_tecnica(modelo_completo)
+                link_final = href if href.startswith("http") else "https://arval.pt" + href
+                nome_exibicao = f"{modelo_completo} ({variante})" if variante else modelo_completo
+
+                chave = f"{nome_exibicao}_{renda}_{km_anuais}"
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+
+                todas_propostas.append({
+                    "Data": datetime.now().strftime("%Y-%m-%d"),
+                    "Operador": "Arval",
+                    "Modelo": nome_exibicao,
+                    "Segmento": ficha["seg"],
+                    "Renda sem IVA (€)": round(renda, 2),
+                    "Tem Seguro": "Sim",
+                    "Km Anuais": km_anuais,
+                    "Mala Chapeleira (L)": ficha["mala"],
+                    "Frunk (L)": ficha["frunk"],
+                    "WLTP Comb. (km)": wltp_cartao if wltp_cartao > 0 else ficha["wltp"],
+                    "Carga DC (kW)": ficha["dc"],
+                    "Carga AC (kW)": ficha["ac"],
+                    "Câmara 360º": ficha["cam360"],
+                    "Conforto (1-10)": ficha["conforto"],
+                    "Insonorização (1-10)": ficha["insonorizacao"],
+                    "URL": link_final
+                })
+                adicionados += 1
+            except Exception:
+                continue
+
+        print(f"Página {num_pag + 1}: {len(cartoes)} cartões lidos -> +{adicionados} novos 100% elétricos (Total: {len(todas_propostas)})")
 
     return todas_propostas
 
 def correr():
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled", "--no-sandbox"])
-        context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-PT")
-        page = context.new_page()
-        dados = extrair_arval_completo(page)
-        browser.close()
-
+    dados = extrair_arval_via_proxy()
     print(f"==> TOTAL ARVAL EXTRAÍDO: {len(dados)} propostas 100% elétricas.")
     if dados:
         df_hoje = pd.DataFrame(dados)
