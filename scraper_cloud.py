@@ -104,34 +104,33 @@ def obter_ficha_tecnica(texto_modelo: str) -> dict:
 def extrair_arval_via_proxy() -> list:
     todas_propostas = []
     vistos = set()
-    assinatura_anterior = ""
+    url_atual = URL_ARVAL_BASE
+    urls_visitados = set()
 
-    for num_pag in range(0, 15):
-        url_pag = URL_ARVAL_BASE if num_pag == 0 else f"{URL_ARVAL_BASE}?page={num_pag}"
+    for num_pag in range(1, 15):
+        if not url_atual or url_atual in urls_visitados:
+            break
+        urls_visitados.add(url_atual)
+
         try:
-            resp = requests.get(via_proxy(url_pag), timeout=30)
+            resp = requests.get(via_proxy(url_atual), timeout=30)
             if resp.status_code != 200:
-                print(f"Página {num_pag + 1}: HTTP {resp.status_code}. Fim.")
+                print(f"Página {num_pag}: HTTP {resp.status_code}. Fim.")
                 break
         except Exception as e:
-            print(f"Erro na página {num_pag + 1}: {e}")
+            print(f"Erro na página {num_pag}: {e}")
             break
 
         soup = BeautifulSoup(resp.text, "html.parser")
         cartoes = soup.select("a[data-gtm-ga4-options]")
         if not cartoes:
-            print(f"Página {num_pag + 1}: 0 cartões encontrados. Fim.")
+            print(f"Página {num_pag}: 0 cartões encontrados. Fim.")
             break
-
-        assinatura_atual = "|".join([c.get("data-gtm-ga4-options", "")[:60] for c in cartoes[:3]])
-        if assinatura_atual == assinatura_anterior and num_pag > 0:
-            print(f"Página {num_pag + 1}: conteúdo repetido. Fim da paginação.")
-            break
-        assinatura_anterior = assinatura_atual
 
         adicionados = 0
         for c in cartoes:
             try:
+                texto_cartao = c.get_text(" ", strip=True).lower()
                 raw_json = c.get("data-gtm-ga4-options", "")
                 href = c.get("href", URL_ARVAL_BASE)
                 dados_gtm = json.loads(raw_json)
@@ -141,7 +140,10 @@ def extrair_arval_via_proxy() -> list:
                 item = next(iter(items)) if isinstance(items, list) else items
 
                 energia = str(item.get("item_energy", "")).lower()
-                if "elétrico" not in energia and "eletrico" not in energia:
+                # Verifica "elétrico" no JSON ou "100%" no texto do cartão, excluindo PHEV/Híbrido
+                eh_ev = ("elétrico" in energia or "eletrico" in energia or "100%" in texto_cartao)
+                eh_hibrido = any(h in (energia + " " + texto_cartao) for h in ["phev", "híbrido", "hibrido", "hybrid", "plug-in", "gasolina", "diesel"])
+                if not eh_ev or eh_hibrido:
                     continue
 
                 marca = str(item.get("item_brand", "")).strip()
@@ -149,7 +151,7 @@ def extrair_arval_via_proxy() -> list:
                 variante = str(item.get("item_variant", "")).strip()
                 modelo_completo = f"{marca} {modelo}".strip()
 
-                if eh_comercial(modelo_completo + " " + variante):
+                if eh_comercial(modelo_completo + " " + variante + " " + texto_cartao):
                     continue
 
                 renda = float(item.get("price", 0))
@@ -157,7 +159,7 @@ def extrair_arval_via_proxy() -> list:
                     continue
 
                 km_anuais = int(float(item.get("item_mileage", 10000)))
-                m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', variante, re.IGNORECASE)
+                m_aut = re.search(r'aut[:\s]*(\d{3})\s*km', variante + " " + texto_cartao, re.IGNORECASE)
                 wltp_cartao = int(m_aut.group(1)) if m_aut else 0
 
                 ficha = obter_ficha_tecnica(modelo_completo)
@@ -188,10 +190,25 @@ def extrair_arval_via_proxy() -> list:
                     "URL": link_final
                 })
                 adicionados += 1
-            except Exception:
+            except Exception as ex:
+                print("Erro cartão:", ex)
                 continue
 
-        print(f"Página {num_pag + 1}: {len(cartoes)} cartões lidos -> +{adicionados} novos 100% elétricos (Total: {len(todas_propostas)})")
+        print(f"Página {num_pag}: {len(cartoes)} cartões lidos -> +{adicionados} novos 100% elétricos (Total: {len(todas_propostas)})")
+
+        # Procurar o link real da seta direita (→) no HTML da paginação
+        prox_url = None
+        for a in soup.find_all("a", href=True):
+            if "→" in a.get_text() or "next" in str(a.get("rel", "")).lower():
+                h_next = a["href"]
+                if h_next.startswith("?"):
+                    prox_url = URL_ARVAL_BASE + h_next
+                elif h_next.startswith("/"):
+                    prox_url = "https://arval.pt" + h_next
+                elif h_next.startswith("http"):
+                    prox_url = h_next
+                break
+        url_atual = prox_url
 
     return todas_propostas
 
