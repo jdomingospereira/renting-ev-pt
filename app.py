@@ -16,8 +16,8 @@ with col_btn1:
         token = st.secrets.get("GITHUB_TOKEN", "").strip()
         repo = st.secrets.get("GITHUB_REPO", "").strip()
         if token and repo:
-            host = "api" + chr(46) + "github" + chr(46) + "com"
-url_api = f"https://{host}/repos/{repo}/actions/workflows/atualizar.yml/dispatches"
+            host_api = "api" + chr(46) + "github" + chr(46) + "com"
+            url_api = f"https://{host_api}/repos/{repo}/actions/workflows/atualizar.yml/dispatches"
             headers = {
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
@@ -26,21 +26,21 @@ url_api = f"https://{host}/repos/{repo}/actions/workflows/atualizar.yml/dispatch
             try:
                 resp = requests.post(url_api, json={"ref": "main"}, headers=headers, timeout=15)
                 if resp.status_code == 204:
-                    st.success("✅ Extração iniciada! Aguarda ~1 minuto e toca no botão abaixo para recarregar.")
+                    st.success("✅ Extração iniciada! Aguarda ~1 minuto e recarrega a página.")
                 elif resp.status_code == 404:
-                    st.error(f"Repositório ou workflow não encontrado ({repo}). Verifica o GITHUB_REPO nos Secrets.")
+                    st.error(f"Repositório ou workflow não encontrado ({repo}).")
                 elif resp.status_code == 401:
-                    st.error("Token inválido ou expirado. Verifica o GITHUB_TOKEN nos Secrets.")
+                    st.error("Token inválido ou expirado. Verifica os Secrets.")
                 else:
-                    st.error(f"Resposta inesperada do GitHub: {resp.status_code}")
+                    st.error(f"Resposta inesperada: {resp.status_code}")
             except Exception as e:
-                st.warning(f"Falha temporária de ligação ao GitHub. Tenta novamente em segundos. ({e})")
+                st.warning(f"Falha temporária de ligação. Tenta novamente em segundos. ({e})")
         else:
-            st.warning("Configura GITHUB_TOKEN e GITHUB_REPO nos Secrets do Streamlit.")
+            st.warning("Configura GITHUB_TOKEN e GITHUB_REPO nos Secrets.")
 
-# Ler sempre a versão mais fresca diretamente do GitHub (com fallback para ficheiro local)
-repo_cfg = st.secrets.get("GITHUB_REPO", "jdomingosp/renting-ev-pt").strip()
-url_csv_raw = f"https://githubusercontent.com{repo_cfg}/main/historico_renting.csv"
+repo_cfg = st.secrets.get("GITHUB_REPO", "jdomingospereira/renting-ev-pt").strip()
+host_raw = "raw" + chr(46) + "githubusercontent" + chr(46) + "com"
+url_csv_raw = f"https://{host_raw}/{repo_cfg}/main/historico_renting.csv"
 
 try:
     df_historico = pd.read_csv(url_csv_raw)
