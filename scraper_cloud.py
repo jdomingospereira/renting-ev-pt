@@ -3,7 +3,7 @@ import re
 import pandas as pd
 from playwright.sync_api import sync_playwright
 from datetime import datetime
-from catalogo_tecnico import eh_comercial, obter_ficha_tecnica, calcular_renda_sem_iva, extrair_km_anuais
+from catalogo_tecnico import eh_comercial, identificar_viatura, calcular_renda_sem_iva, extrair_km_anuais
 
 FICHEIRO_DADOS = "historico_renting.csv"
 
@@ -19,9 +19,9 @@ def aceitar_cookies(page):
     ]:
         try:
             btn = page.locator(sel).first
-            if btn.is_visible(timeout=1500):
+            if btn.is_visible(timeout=1000):
                 btn.click()
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(500)
                 break
         except:
             pass
@@ -32,16 +32,17 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     vistos = set()
 
     for i, linha in enumerate(linhas):
-        if "€" not in linha:
-            continue
-        if len(linha) > 32 or ":" in linha:
+        if "€" not in linha or len(linha) > 32 or ":" in linha:
             continue
 
-        inicio = max(0, i - 5)
+        inicio = max(0, i - 6)
         fim = min(len(linhas), i + 6)
         bloco_linhas = linhas[inicio:fim]
         bloco_texto = " | ".join(bloco_linhas)
         bloco_lower = bloco_texto.lower()
+
+        if eh_comercial(bloco_texto):
+            continue
 
         if exigir_eletrico:
             if not any(k in bloco_lower for k in ["100% elétrico", "elétrico", "electric", "bev", "ev"]):
@@ -53,28 +54,20 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
         if renda < 120 or renda > 2500:
             continue
 
-        modelo = ""
-        for cand in reversed(linhas[inicio:i]):
-            cl = cand.lower()
-            if any(x in cl for x in ["€", "iva", "mês", "meses", "km", "entrada", "campanha", "desde", "renting", "ver oferta", "saber mais", "elétrico", "100%", "black friday", "destaque"]):
-                continue
-            if 3 <= len(cand) <= 55:
-                modelo = cand
-                break
-
-        if not modelo or eh_comercial(modelo):
+        ficha = identificar_viatura(bloco_texto)
+        if not ficha:
             continue
 
-        chave_unica = f"{operador}_{modelo}_{renda}"
+        modelo_limpo = ficha["nome"]
+        chave_unica = f"{operador}_{modelo_limpo}_{renda}"
         if chave_unica in vistos:
             continue
         vistos.add(chave_unica)
 
-        ficha = obter_ficha_tecnica(modelo)
         propostas.append({
             "Data": datetime.now().strftime("%Y-%m-%d"),
             "Operador": operador,
-            "Modelo": modelo,
+            "Modelo": modelo_limpo,
             "Segmento": ficha["seg"],
             "Renda sem IVA (€)": renda,
             "Tem Seguro": "Sim",
@@ -92,74 +85,57 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     return propostas
 
 def extrair_ayvens(page) -> list:
-    url_base = "https://www.ayvens.com/pt-pt/mobilidade-eletrica/os-nossos-eletricos/renting-eletricos-para-empresas/"
-    page.goto(url_base, timeout=60000, wait_until="domcontentloaded")
-    page.wait_for_timeout(3000)
+    url_base = "https://ayvens.com"
+    page.goto(url_base, timeout=25000, wait_until="domcontentloaded")
+    page.wait_for_timeout(2000)
 
     if "select your location" in page.locator("body").inner_text().lower():
         try:
-            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click()
-            page.wait_for_timeout(4000)
-            page.goto(url_base, timeout=60000, wait_until="domcontentloaded")
-            page.wait_for_timeout(4000)
+            page.locator("a:has-text('Portugal'), button:has-text('Portugal')").first.click(timeout=5000)
+            page.wait_for_timeout(2500)
+            page.goto(url_base, timeout=25000, wait_until="domcontentloaded")
+            page.wait_for_timeout(2500)
         except Exception as e:
-            print(f"Erro ao selecionar Portugal na Ayvens: {e}")
+            print(f"Ayvens país: {e}")
 
     aceitar_cookies(page)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    page.wait_for_timeout(2000)
-    print("Ayvens URL final:", page.url)
+    page.wait_for_timeout(1500)
+    print("Ayvens URL:", page.url)
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Ayvens", page.url, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
     url = "https://arval.pt"
-    page.goto(url, timeout=60000, wait_until="domcontentloaded")
+    page.goto(url, timeout=25000, wait_until="domcontentloaded")
     aceitar_cookies(page)
-    page.wait_for_timeout(4000)
-    for _ in range(5):
+    page.wait_for_timeout(2500)
+    for _ in range(3):
         try:
             ver_mais = page.locator("button:has-text('Ver mais'), a:has-text('Mostrar mais')").first
-            if ver_mais.is_visible(timeout=1500):
+            if ver_mais.is_visible(timeout=1000):
                 ver_mais.click()
-                page.wait_for_timeout(1500)
+                page.wait_for_timeout(1000)
             else:
                 break
         except:
             break
-    print("Arval URL final:", page.url)
+    print("Arval URL:", page.url)
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
-    # Entrar primeiro pelo domínio português .pt para fixar cookies de Portugal
-    page.goto("https://www.kinto-mobility.pt/", timeout=60000, wait_until="domcontentloaded")
+    url = "https://kinto-mobility.eu"
+    page.goto(url, timeout=25000, wait_until="domcontentloaded")
     aceitar_cookies(page)
-    page.wait_for_timeout(3000)
-
-    page.goto("https://www.kinto-mobility.eu/pt/pt/kinto-one/renting", timeout=60000, wait_until="domcontentloaded")
-    aceitar_cookies(page)
-    page.wait_for_timeout(4000)
-
+    page.wait_for_timeout(2500)
     try:
         filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
-        if filtro_ev.is_visible(timeout=2000):
+        if filtro_ev.is_visible(timeout=1500):
             filtro_ev.click()
-            page.wait_for_timeout(2500)
+            page.wait_for_timeout(2000)
     except:
         pass
-
-    for _ in range(6):
-        try:
-            btn_mais = page.locator("button:has-text('Carregar mais'), button:has-text('Ver mais')").first
-            if btn_mais.is_visible(timeout=1500):
-                btn_mais.click()
-                page.wait_for_timeout(1500)
-            else:
-                break
-        except:
-            break
-
     texto = page.locator("body").inner_text()
-    print("KINTO URL final:", page.url, "| Tamanho:", len(texto))
+    print("KINTO URL:", page.url, "| Tamanho:", len(texto))
     return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
 
 def correr():
@@ -182,8 +158,7 @@ def correr():
             try:
                 dados = fn(page)
                 if dados:
-                    df_op = pd.DataFrame(dados)
-                    novas.append(df_op)
+                    novas.append(pd.DataFrame(dados))
                 print(f"--> {nome}: {len(dados)} propostas extraídas.")
             except Exception as e:
                 print(f"--> Erro {nome}: {e}")
@@ -191,7 +166,7 @@ def correr():
 
     if novas:
         df_hoje = pd.concat(novas, ignore_index=True)
-        data_hoje = df_hoje["Data"].iloc[0]
+        data_hoje = str(next(iter(df_hoje["Data"])))
         if os.path.exists(FICHEIRO_DADOS):
             df_antigo = pd.read_csv(FICHEIRO_DADOS)
             if not df_antigo.empty:
@@ -200,7 +175,7 @@ def correr():
             for _, r in df_hoje.iterrows():
                 h = df_antigo[(df_antigo["Operador"] == r["Operador"]) & (df_antigo["Modelo"] == r["Modelo"]) & (df_antigo["Km Anuais"] == r["Km Anuais"])] if not df_antigo.empty else pd.DataFrame()
                 if not h.empty:
-                    ult = h.sort_values("Data", ascending=False)["Renda sem IVA (€)"].iloc[0]
+                    ult = float(next(iter(h.sort_values("Data", ascending=False)["Renda sem IVA (€)"])))
                     variacoes.append(round(r["Renda sem IVA (€)"] - ult, 2))
                 else:
                     variacoes.append(0.0)
