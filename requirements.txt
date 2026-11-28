@@ -1,5 +1,5 @@
 streamlit
 pandas
-openpyxl
 requests
-playwright
+openpyxl
+beautifulsoup4
