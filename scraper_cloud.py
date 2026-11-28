@@ -3,9 +3,116 @@ import re
 import pandas as pd
 from playwright.sync_api import sync_playwright
 from datetime import datetime
-from catalogo_tecnico import eh_comercial, identificar_viatura, calcular_renda_sem_iva, extrair_km_anuais
 
 FICHEIRO_DADOS = "historico_renting.csv"
+
+MODELOS_COMERCIAIS_IGNORAR = [
+    "kangoo", "partner", "berlingo", "proace", "caddy", "e-vito", "vito",
+    "e-sprinter", "sprinter", "etp3", "townstar", "doblo", "doblò", "scudo",
+    "expert", "traveller", "jumpy", "boxer", "ducato", "master", "trafic",
+    "vivaro", "movano", "transit", "e-transit", "crafter", "buzz cargo", "cargo", "furgão"
+]
+
+BASE_TECNICA = {
+    "500e": {"nome": "Fiat 500e", "seg": "A", "mala": 185, "frunk": 0, "wltp": 320, "dc": 85, "ac": 11, "cam360": "Não", "conforto": 6.5, "insonorizacao": 6.0},
+    "spring": {"nome": "Dacia Spring", "seg": "A", "mala": 308, "frunk": 0, "wltp": 225, "dc": 30, "ac": 6.6, "cam360": "Não", "conforto": 5.5, "insonorizacao": 5.0},
+    "inster": {"nome": "Hyundai Inster", "seg": "A", "mala": 280, "frunk": 0, "wltp": 370, "dc": 85, "ac": 11, "cam360": "Não", "conforto": 7.0, "insonorizacao": 6.5},
+    "dolphin surf": {"nome": "BYD Dolphin Surf", "seg": "A", "mala": 308, "frunk": 0, "wltp": 322, "dc": 85, "ac": 11, "cam360": "Sim", "conforto": 7.2, "insonorizacao": 6.8},
+    "e-208": {"nome": "Peugeot e-208", "seg": "B", "mala": 309, "frunk": 0, "wltp": 410, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.5, "insonorizacao": 7.0},
+    "e208": {"nome": "Peugeot e-208", "seg": "B", "mala": 309, "frunk": 0, "wltp": 410, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.5, "insonorizacao": 7.0},
+    "corsa": {"nome": "Opel Corsa Electric", "seg": "B", "mala": 267, "frunk": 0, "wltp": 405, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.0, "insonorizacao": 7.0},
+    "renault 5": {"nome": "Renault 5 E-Tech", "seg": "B", "mala": 326, "frunk": 0, "wltp": 410, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 8.0, "insonorizacao": 7.5},
+    "r5": {"nome": "Renault 5 E-Tech", "seg": "B", "mala": 326, "frunk": 0, "wltp": 410, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 8.0, "insonorizacao": 7.5},
+    "micra": {"nome": "Nissan Micra EV", "seg": "B", "mala": 326, "frunk": 0, "wltp": 400, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.8, "insonorizacao": 7.4},
+    "e-c3": {"nome": "Citroën ë-C3", "seg": "B", "mala": 310, "frunk": 0, "wltp": 326, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 8.0, "insonorizacao": 6.5},
+    "raval": {"nome": "Cupra Raval", "seg": "B", "mala": 350, "frunk": 0, "wltp": 440, "dc": 125, "ac": 11, "cam360": "Sim", "conforto": 7.8, "insonorizacao": 7.6},
+    "e-2008": {"nome": "Peugeot e-2008", "seg": "B-SUV", "mala": 434, "frunk": 0, "wltp": 406, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.8, "insonorizacao": 7.2},
+    "e2008": {"nome": "Peugeot e-2008", "seg": "B-SUV", "mala": 434, "frunk": 0, "wltp": 406, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.8, "insonorizacao": 7.2},
+    "mokka": {"nome": "Opel Mokka Electric", "seg": "B-SUV", "mala": 310, "frunk": 0, "wltp": 407, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.2, "insonorizacao": 7.0},
+    "kona": {"nome": "Hyundai Kona EV", "seg": "B-SUV", "mala": 466, "frunk": 27, "wltp": 514, "dc": 102, "ac": 11, "cam360": "Sim", "conforto": 8.2, "insonorizacao": 8.0},
+    "kauai": {"nome": "Hyundai Kauai EV", "seg": "B-SUV", "mala": 466, "frunk": 27, "wltp": 514, "dc": 102, "ac": 11, "cam360": "Sim", "conforto": 8.2, "insonorizacao": 8.0},
+    "ex30": {"nome": "Volvo EX30", "seg": "B-SUV", "mala": 318, "frunk": 7, "wltp": 476, "dc": 153, "ac": 11, "cam360": "Sim", "conforto": 8.0, "insonorizacao": 8.2},
+    "single motor essential": {"nome": "Volvo EX30 Essential", "seg": "B-SUV", "mala": 318, "frunk": 7, "wltp": 337, "dc": 134, "ac": 11, "cam360": "Não", "conforto": 8.0, "insonorizacao": 8.2},
+    "atto 2": {"nome": "BYD Atto 2", "seg": "B-SUV", "mala": 400, "frunk": 0, "wltp": 312, "dc": 65, "ac": 11, "cam360": "Sim", "conforto": 7.8, "insonorizacao": 7.5},
+    "38.5 kwh plus": {"nome": "BYD Atto 2 / Dolphin Surf", "seg": "B-SUV", "mala": 400, "frunk": 0, "wltp": 312, "dc": 65, "ac": 11, "cam360": "Sim", "conforto": 7.8, "insonorizacao": 7.5},
+    "puma": {"nome": "Ford Puma Gen-E", "seg": "B-SUV", "mala": 523, "frunk": 43, "wltp": 376, "dc": 100, "ac": 11, "cam360": "Sim", "conforto": 7.9, "insonorizacao": 7.6},
+    "gen-e": {"nome": "Ford Puma Gen-E", "seg": "B-SUV", "mala": 523, "frunk": 43, "wltp": 376, "dc": 100, "ac": 11, "cam360": "Sim", "conforto": 7.9, "insonorizacao": 7.6},
+    "junior": {"nome": "Alfa Romeo Junior Elettrica", "seg": "B-SUV", "mala": 400, "frunk": 0, "wltp": 410, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.7, "insonorizacao": 7.5},
+    "aceman": {"nome": "MINI Aceman", "seg": "B-SUV", "mala": 300, "frunk": 0, "wltp": 405, "dc": 95, "ac": 11, "cam360": "Sim", "conforto": 7.6, "insonorizacao": 7.8},
+    "600e": {"nome": "Fiat 600e", "seg": "B-SUV", "mala": 360, "frunk": 0, "wltp": 409, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.7, "insonorizacao": 7.3},
+    "avenger": {"nome": "Jeep Avenger EV", "seg": "B-SUV", "mala": 355, "frunk": 0, "wltp": 400, "dc": 100, "ac": 11, "cam360": "Não", "conforto": 7.6, "insonorizacao": 7.2},
+    "id.3": {"nome": "VW ID.3", "seg": "C", "mala": 385, "frunk": 0, "wltp": 434, "dc": 120, "ac": 11, "cam360": "Não", "conforto": 8.2, "insonorizacao": 7.8},
+    "megane": {"nome": "Renault Megane E-Tech", "seg": "C", "mala": 440, "frunk": 0, "wltp": 450, "dc": 130, "ac": 22, "cam360": "Sim", "conforto": 8.0, "insonorizacao": 8.0},
+    "mégane": {"nome": "Renault Mégane E-Tech", "seg": "C", "mala": 440, "frunk": 0, "wltp": 450, "dc": 130, "ac": 22, "cam360": "Sim", "conforto": 8.0, "insonorizacao": 8.0},
+    "born": {"nome": "Cupra Born", "seg": "C", "mala": 385, "frunk": 0, "wltp": 427, "dc": 120, "ac": 11, "cam360": "Não", "conforto": 7.8, "insonorizacao": 7.8},
+    "dolphin": {"nome": "BYD Dolphin", "seg": "C", "mala": 345, "frunk": 0, "wltp": 427, "dc": 88, "ac": 11, "cam360": "Sim", "conforto": 8.0, "insonorizacao": 7.5},
+    "mg4": {"nome": "MG4 Electric", "seg": "C", "mala": 363, "frunk": 0, "wltp": 450, "dc": 140, "ac": 11, "cam360": "Sim", "conforto": 7.8, "insonorizacao": 7.2},
+    "niro": {"nome": "Kia Niro EV", "seg": "C-SUV", "mala": 475, "frunk": 20, "wltp": 460, "dc": 80, "ac": 11, "cam360": "Não", "conforto": 8.3, "insonorizacao": 8.0},
+    "atto 3": {"nome": "BYD Atto 3", "seg": "C-SUV", "mala": 440, "frunk": 0, "wltp": 420, "dc": 88, "ac": 11, "cam360": "Sim", "conforto": 8.2, "insonorizacao": 7.8},
+    "elroq": {"nome": "Skoda Elroq", "seg": "C-SUV", "mala": 470, "frunk": 0, "wltp": 560, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 8.5},
+    "ev3": {"nome": "Kia EV3", "seg": "C-SUV", "mala": 460, "frunk": 25, "wltp": 605, "dc": 128, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.4},
+    "eqa": {"nome": "Mercedes EQA", "seg": "C-SUV", "mala": 340, "frunk": 0, "wltp": 560, "dc": 100, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8},
+    "ix1": {"nome": "BMW iX1", "seg": "C-SUV", "mala": 490, "frunk": 0, "wltp": 474, "dc": 130, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.6},
+    "ex40": {"nome": "Volvo EX40", "seg": "C-SUV", "mala": 410, "frunk": 31, "wltp": 572, "dc": 200, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.5},
+    "single motor core": {"nome": "Volvo EX40 Core", "seg": "C-SUV", "mala": 410, "frunk": 31, "wltp": 479, "dc": 135, "ac": 11, "cam360": "Não", "conforto": 8.5, "insonorizacao": 8.5},
+    "xc40": {"nome": "Volvo XC40 Recharge", "seg": "C-SUV", "mala": 410, "frunk": 31, "wltp": 572, "dc": 200, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.5},
+    "c40": {"nome": "Volvo EC40", "seg": "C-SUV", "mala": 404, "frunk": 31, "wltp": 580, "dc": 200, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.5},
+    "scenic": {"nome": "Renault Scenic E-Tech", "seg": "C-SUV", "mala": 545, "frunk": 0, "wltp": 625, "dc": 150, "ac": 22, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
+    "e-3008": {"nome": "Peugeot e-3008", "seg": "C-SUV", "mala": 520, "frunk": 0, "wltp": 527, "dc": 160, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.5},
+    "explorer": {"nome": "Ford Explorer EV", "seg": "C-SUV", "mala": 450, "frunk": 0, "wltp": 602, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 8.4, "insonorizacao": 8.3},
+    "pro urban": {"nome": "Ford Explorer Pro Urban", "seg": "C-SUV", "mala": 450, "frunk": 0, "wltp": 572, "dc": 135, "ac": 11, "cam360": "Sim", "conforto": 8.4, "insonorizacao": 8.3},
+    "model 3": {"nome": "Tesla Model 3", "seg": "D", "mala": 594, "frunk": 88, "wltp": 513, "dc": 170, "ac": 11, "cam360": "Não", "conforto": 8.4, "insonorizacao": 8.9},
+    "ioniq 6": {"nome": "Hyundai Ioniq 6", "seg": "D", "mala": 401, "frunk": 45, "wltp": 614, "dc": 233, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 9.0},
+    "i4": {"nome": "BMW i4", "seg": "D", "mala": 470, "frunk": 0, "wltp": 590, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 9.1},
+    "polestar 2": {"nome": "Polestar 2", "seg": "D", "mala": 405, "frunk": 41, "wltp": 659, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.8},
+    "seal": {"nome": "BYD Seal", "seg": "D", "mala": 400, "frunk": 53, "wltp": 570, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8},
+    "id.4": {"nome": "VW ID.4", "seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
+    "model y": {"nome": "Tesla Model Y", "seg": "D-SUV", "mala": 854, "frunk": 117, "wltp": 533, "dc": 250, "ac": 11, "cam360": "Não", "conforto": 8.2, "insonorizacao": 8.7},
+"enyaq": {"nome": "Skoda Enyaq", "seg": "D-SUV", "mala": 585, "frunk": 0, "wltp": 565, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.8},
+"ioniq 5": {"nome": "Hyundai Ioniq 5", "seg": "D-SUV", "mala": 520, "frunk": 57, "wltp": 570, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.9},
+"ev6": {"nome": "Kia EV6", "seg": "D-SUV", "mala": 490, "frunk": 52, "wltp": 582, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.7},
+"polestar 4": {"nome": "Polestar 4", "seg": "D-SUV", "mala": 526, "frunk": 15, "wltp": 620, "dc": 200, "ac": 22, "cam360": "Sim", "conforto": 9.1, "insonorizacao": 9.2},
+"bz4x": {"nome": "Toyota bZ4X", "seg": "D-SUV", "mala": 452, "frunk": 0, "wltp": 513, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.2},
+"seal u": {"nome": "BYD Seal U", "seg": "D-SUV", "mala": 425, "frunk": 0, "wltp": 500, "dc": 140, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 8.6},
+"sealion 7": {"nome": "BYD Sealion 7", "seg": "D-SUV", "mala": 520, "frunk": 58, "wltp": 502, "dc": 230, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
+"q4": {"nome": "Audi Q4 e-tron", "seg": "D-SUV", "mala": 520, "frunk": 0, "wltp": 534, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
+"tavascan": {"nome": "Cupra Tavascan", "seg": "D-SUV", "mala": 540, "frunk": 0, "wltp": 568, "dc": 135, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.6},
+"id.7": {"nome": "VW ID.7", "seg": "E", "mala": 532, "frunk": 0, "wltp": 621, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
+"eqe": {"nome": "Mercedes EQE", "seg": "E", "mala": 430, "frunk": 0, "wltp": 660, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+    "i5": {"nome": "BMW i5", "seg": "E", "mala": 490, "frunk": 0, "wltp": 582, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
+"a6": {"nome": "Audi A6 e-tron", "seg": "E", "mala": 502, "frunk": 27, "wltp": 756, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+"ev9": {"nome": "Kia EV9", "seg": "E-SUV", "mala": 828, "frunk": 90, "wltp": 563, "dc": 210, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
+"ix": {"nome": "BMW iX", "seg": "E-SUV", "mala": 500, "frunk": 0, "wltp": 630, "dc": 195, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+"q6": {"nome": "Audi Q6 e-tron", "seg": "E-SUV", "mala": 526, "frunk": 64, "wltp": 625, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.4},
+"e-tron": {"nome": "Audi e-tron", "seg": "E-SUV", "mala": 660, "frunk": 60, "wltp": 582, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
+"id. buzz": {"nome": "VW ID. Buzz", "seg": "MPV", "mala": 1121, "frunk": 0, "wltp": 461, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.6}
+}
+def eh_comercial(texto: str) -> bool:
+    tl = texto.lower()
+    return any(com in tl for com in MODELOS_COMERCIAIS_IGNORAR)
+
+def identificar_viatura(bloco_texto: str) -> dict:
+    tl = bloco_texto.lower()
+    for chave in sorted(BASE_TECNICA.keys(), key=len, reverse=True):
+        if chave in tl:
+            return BASE_TECNICA[chave]
+    return None
+
+def calcular_renda_sem_iva(texto_preco: str, texto_contexto: str = "") -> float:
+    limpo = texto_preco.replace(" ", "").replace("\xa0", "")
+    match = re.search(r'(\d+(?:[.,]\d+)?)', limpo)
+    if not match:
+        return 0.0
+    raw_num = match.group(1)
+    valor = float(raw_num.replace(".", "").replace(",", ".")) if ("," in raw_num and "." in raw_num) else float(raw_num.replace(",", "."))
+    contexto_total = (texto_preco + " " + texto_contexto).lower()
+    if ("com iva" in contexto_total or "iva inc" in contexto_total) and not any(x in contexto_total for x in ["sem iva", "+iva", "+ iva"]):
+        valor = valor / 1.23
+    return round(valor, 2)
+
+def extrair_km_anuais(texto: str) -> int:
+    match = re.search(r'(\d{2,3})[\.\s]?(\d{3})\s*km', texto, re.IGNORECASE)
+    return int(match.group(1) + match.group(2)) if match else 10000
 
 def aceitar_cookies(page):
     for sel in [
@@ -32,11 +139,11 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     vistos = set()
 
     for i, linha in enumerate(linhas):
-        if "€" not in linha or len(linha) > 32 or ":" in linha:
+        if "€" not in linha or len(linha) > 35 or ":" in linha:
             continue
 
-        inicio = max(0, i - 6)
-        fim = min(len(linhas), i + 6)
+        inicio = max(0, i - 9)
+        fim = min(len(linhas), i + 5)
         bloco_linhas = linhas[inicio:fim]
         bloco_texto = " | ".join(bloco_linhas)
         bloco_lower = bloco_texto.lower()
@@ -123,10 +230,14 @@ def extrair_arval(page) -> list:
     return extrair_de_texto_completo(page.locator("body").inner_text(), "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
-    url = "https://kinto-mobility.eu"
-    page.goto(url, timeout=25000, wait_until="domcontentloaded")
+    page.goto("https://kinto-mobility.eu", timeout=25000, wait_until="domcontentloaded")
     aceitar_cookies(page)
+    page.wait_for_timeout(2000)
+
+    url_catalogo = "https://kinto-mobility.eu"
+    page.goto(url_catalogo, timeout=25000, wait_until="domcontentloaded")
     page.wait_for_timeout(2500)
+
     try:
         filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
         if filtro_ev.is_visible(timeout=1500):
@@ -134,6 +245,7 @@ def extrair_kinto(page) -> list:
             page.wait_for_timeout(2000)
     except:
         pass
+
     texto = page.locator("body").inner_text()
     print("KINTO URL:", page.url, "| Tamanho:", len(texto))
     return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
