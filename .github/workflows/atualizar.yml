@@ -24,9 +24,7 @@ jobs:
       - name: Instalar dependências e Chromium
         run: |
           pip install -r requirements.txt
-          playwright install chromium
-          playwright install-deps chromium
-
+      
       - name: Correr Scraper
         run: python scraper_cloud.py
 
