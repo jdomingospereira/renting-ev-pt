@@ -1,10 +1,15 @@
 import os
 import re
+import urllib.parse
 import pandas as pd
 from playwright.sync_api import sync_playwright
 from datetime import datetime
 
 FICHEIRO_DADOS = "historico_renting.csv"
+PROXY_PT = "https://proxy-pt" + chr(46) + "jdomingospereira" + chr(46) + "workers" + chr(46) + "dev/?url="
+
+def via_proxy(url_destino: str) -> str:
+    return PROXY_PT + urllib.parse.quote(url_destino, safe="")
 
 MODELOS_COMERCIAIS_IGNORAR = [
     "kangoo", "partner", "berlingo", "proace", "caddy", "e-vito", "vito",
@@ -66,27 +71,32 @@ BASE_TECNICA = {
     "i4": {"nome": "BMW i4", "seg": "D", "mala": 470, "frunk": 0, "wltp": 590, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 9.1},
     "polestar 2": {"nome": "Polestar 2", "seg": "D", "mala": 405, "frunk": 41, "wltp": 659, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.8},
     "seal": {"nome": "BYD Seal", "seg": "D", "mala": 400, "frunk": 53, "wltp": 570, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.8},
-    "id.4": {"nome": "VW ID.4", "seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
+       "id.4": {"nome": "VW ID.4", "seg": "D-SUV", "mala": 543, "frunk": 0, "wltp": 550, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.7, "insonorizacao": 8.5},
     "model y": {"nome": "Tesla Model Y", "seg": "D-SUV", "mala": 854, "frunk": 117, "wltp": 533, "dc": 250, "ac": 11, "cam360": "Não", "conforto": 8.2, "insonorizacao": 8.7},
-"enyaq": {"nome": "Skoda Enyaq", "seg": "D-SUV", "mala": 585, "frunk": 0, "wltp": 565, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.8},
-"ioniq 5": {"nome": "Hyundai Ioniq 5", "seg": "D-SUV", "mala": 520, "frunk": 57, "wltp": 570, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.9},
-"ev6": {"nome": "Kia EV6", "seg": "D-SUV", "mala": 490, "frunk": 52, "wltp": 582, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.7},
-"polestar 4": {"nome": "Polestar 4", "seg": "D-SUV", "mala": 526, "frunk": 15, "wltp": 620, "dc": 200, "ac": 22, "cam360": "Sim", "conforto": 9.1, "insonorizacao": 9.2},
-"bz4x": {"nome": "Toyota bZ4X", "seg": "D-SUV", "mala": 452, "frunk": 0, "wltp": 513, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.2},
-"seal u": {"nome": "BYD Seal U", "seg": "D-SUV", "mala": 425, "frunk": 0, "wltp": 500, "dc": 140, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 8.6},
-"sealion 7": {"nome": "BYD Sealion 7", "seg": "D-SUV", "mala": 520, "frunk": 58, "wltp": 502, "dc": 230, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
-"q4": {"nome": "Audi Q4 e-tron", "seg": "D-SUV", "mala": 520, "frunk": 0, "wltp": 534, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
-"tavascan": {"nome": "Cupra Tavascan", "seg": "D-SUV", "mala": 540, "frunk": 0, "wltp": 568, "dc": 135, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.6},
-"id.7": {"nome": "VW ID.7", "seg": "E", "mala": 532, "frunk": 0, "wltp": 621, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
-"eqe": {"nome": "Mercedes EQE", "seg": "E", "mala": 430, "frunk": 0, "wltp": 660, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+    "enyaq": {"nome": "Skoda Enyaq", "seg": "D-SUV", "mala": 585, "frunk": 0, "wltp": 565, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.8},
+    "ioniq 5": {"nome": "Hyundai Ioniq 5", "seg": "D-SUV", "mala": 520, "frunk": 57, "wltp": 570, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.9},
+    "ev6": {"nome": "Kia EV6", "seg": "D-SUV", "mala": 490, "frunk": 52, "wltp": 582, "dc": 240, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.7},
+    "polestar 4": {"nome": "Polestar 4", "seg": "D-SUV", "mala": 526, "frunk": 15, "wltp": 620, "dc": 200, "ac": 22, "cam360": "Sim", "conforto": 9.1, "insonorizacao": 9.2},
+    "bz4x": {"nome": "Toyota bZ4X", "seg": "D-SUV", "mala": 452, "frunk": 0, "wltp": 513, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.5, "insonorizacao": 8.2},
+    "c-hr+": {"nome": "Toyota C-HR+", "seg": "C-SUV", "mala": 416, "frunk": 0, "wltp": 600, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 8.4, "insonorizacao": 8.3},
+    "urban cruiser": {"nome": "Toyota Urban Cruiser EV", "seg": "B-SUV", "mala": 310, "frunk": 0, "wltp": 400, "dc": 90, "ac": 11, "cam360": "Sim", "conforto": 7.8, "insonorizacao": 7.5},
+    "rz": {"nome": "Lexus RZ", "seg": "D-SUV", "mala": 522, "frunk": 0, "wltp": 440, "dc": 150, "ac": 11, "cam360": "Sim", "conforto": 9.2, "insonorizacao": 9.2},
+    "ux 300e": {"nome": "Lexus UX 300e", "seg": "C-SUV", "mala": 367, "frunk": 0, "wltp": 450, "dc": 50, "ac": 6.6, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 8.9},
+    "seal u": {"nome": "BYD Seal U", "seg": "D-SUV", "mala": 425, "frunk": 0, "wltp": 500, "dc": 140, "ac": 11, "cam360": "Sim", "conforto": 8.8, "insonorizacao": 8.6},
+    "sealion 7": {"nome": "BYD Sealion 7", "seg": "D-SUV", "mala": 520, "frunk": 58, "wltp": 502, "dc": 230, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
+    "q4": {"nome": "Audi Q4 e-tron", "seg": "D-SUV", "mala": 520, "frunk": 0, "wltp": 534, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 8.9, "insonorizacao": 8.9},
+    "tavascan": {"nome": "Cupra Tavascan", "seg": "D-SUV", "mala": 540, "frunk": 0, "wltp": 568, "dc": 135, "ac": 11, "cam360": "Sim", "conforto": 8.6, "insonorizacao": 8.6},
+    "id.7": {"nome": "VW ID.7", "seg": "E", "mala": 532, "frunk": 0, "wltp": 621, "dc": 175, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
+    "eqe": {"nome": "Mercedes EQE", "seg": "E", "mala": 430, "frunk": 0, "wltp": 660, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
     "i5": {"nome": "BMW i5", "seg": "E", "mala": 490, "frunk": 0, "wltp": 582, "dc": 205, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
-"a6": {"nome": "Audi A6 e-tron", "seg": "E", "mala": 502, "frunk": 27, "wltp": 756, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
-"ev9": {"nome": "Kia EV9", "seg": "E-SUV", "mala": 828, "frunk": 90, "wltp": 563, "dc": 210, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
-"ix": {"nome": "BMW iX", "seg": "E-SUV", "mala": 500, "frunk": 0, "wltp": 630, "dc": 195, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
-"q6": {"nome": "Audi Q6 e-tron", "seg": "E-SUV", "mala": 526, "frunk": 64, "wltp": 625, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.4},
-"e-tron": {"nome": "Audi e-tron", "seg": "E-SUV", "mala": 660, "frunk": 60, "wltp": 582, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
-"id. buzz": {"nome": "VW ID. Buzz", "seg": "MPV", "mala": 1121, "frunk": 0, "wltp": 461, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.6}
+    "a6": {"nome": "Audi A6 e-tron", "seg": "E", "mala": 502, "frunk": 27, "wltp": 756, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+    "ev9": {"nome": "Kia EV9", "seg": "E-SUV", "mala": 828, "frunk": 90, "wltp": 563, "dc": 210, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.3},
+    "ix": {"nome": "BMW iX", "seg": "E-SUV", "mala": 500, "frunk": 0, "wltp": 630, "dc": 195, "ac": 11, "cam360": "Sim", "conforto": 9.6, "insonorizacao": 9.6},
+    "q6": {"nome": "Audi Q6 e-tron", "seg": "E-SUV", "mala": 526, "frunk": 64, "wltp": 625, "dc": 270, "ac": 11, "cam360": "Sim", "conforto": 9.4, "insonorizacao": 9.4},
+    "e-tron": {"nome": "Audi e-tron", "seg": "E-SUV", "mala": 660, "frunk": 60, "wltp": 582, "dc": 170, "ac": 11, "cam360": "Sim", "conforto": 9.5, "insonorizacao": 9.5},
+    "id. buzz": {"nome": "VW ID. Buzz", "seg": "MPV", "mala": 1121, "frunk": 0, "wltp": 461, "dc": 185, "ac": 11, "cam360": "Sim", "conforto": 9.0, "insonorizacao": 8.6}
 }
+
 def eh_comercial(texto: str) -> bool:
     tl = texto.lower()
     return any(com in tl for com in MODELOS_COMERCIAIS_IGNORAR)
@@ -115,15 +125,7 @@ def extrair_km_anuais(texto: str) -> int:
     return int(match.group(1) + match.group(2)) if match else 10000
 
 def aceitar_cookies(page):
-    for sel in [
-        "#onetrust-accept-btn-handler",
-        "button:has-text('Aceitar todos')",
-        "button:has-text('Aceitar')",
-        "button:has-text('Permitir')",
-        "button:has-text('Accept all')",
-        "button:has-text('Accept')",
-        ".cc-accept"
-    ]:
+    for sel in ["#onetrust-accept-btn-handler", "button:has-text('Aceitar todos')", "button:has-text('Aceitar')", "button:has-text('Permitir')", ".cc-accept"]:
         try:
             btn = page.locator(sel).first
             if btn.is_visible(timeout=1000):
@@ -192,27 +194,12 @@ def extrair_de_texto_completo(texto_total: str, operador: str, url: str, exigir_
     return propostas
 
 def extrair_ayvens(page) -> list:
-    url_base = "https://ayvens.com"
-    page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
+    url_real = "https://ayvens.com"
+    page.goto(via_proxy(url_real), timeout=45000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
-
-    if "select your location" in page.locator("body").inner_text().lower():
-        try:
-            page.get_by_text("Portugal", exact=True).first.click(timeout=5000)
-            page.wait_for_timeout(3000)
-            page.goto(url_base, timeout=45000, wait_until="domcontentloaded")
-            page.wait_for_timeout(3000)
-        except Exception as e:
-            print(f"Ayvens país: {e}")
-
-    aceitar_cookies(page)
-    for pos in ["0.3", "0.6", "1.0"]:
-        page.evaluate(f"window.scrollTo(0, document.body.scrollHeight * {pos})")
-        page.wait_for_timeout(1200)
-
     texto = page.locator("body").inner_text()
-    print("Ayvens URL:", page.url, "| Euros encontrados:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "Ayvens", page.url, exigir_eletrico=False)
+    print("Ayvens via Proxy PT | Euros:", texto.count("€"))
+    return extrair_de_texto_completo(texto, "Ayvens", url_real, exigir_eletrico=False)
 
 def extrair_arval(page) -> list:
     url = "https://arval.pt"
@@ -230,127 +217,22 @@ def extrair_arval(page) -> list:
         except:
             break
     texto = page.locator("body").inner_text()
-    print("Arval URL:", page.url, "| Euros encontrados:", texto.count("€"))
+    print("Arval direto | Euros:", texto.count("€"))
     return extrair_de_texto_completo(texto, "Arval", url, exigir_eletrico=True)
 
 def extrair_kinto(page) -> list:
-    url_catalogo = "https://kinto-mobility.eu"
-    page.goto(url_catalogo, timeout=45000, wait_until="domcontentloaded")
-    aceitar_cookies(page)
+    url_real = "https://kinto-mobility.eu"
+    page.goto(via_proxy(url_real), timeout=45000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
-
-    if "/eu/en" in page.url:
-        try:
-            page.locator("button:has-text('EU'), a:has-text('EU'), [aria-label*='country'], [aria-label*='region']").first.click(timeout=3000)
-            page.wait_for_timeout(1500)
-            page.get_by_text("Portugal", exact=False).first.click(timeout=4000)
-            page.wait_for_timeout(3000)
-            page.goto(url_catalogo, timeout=45000, wait_until="domcontentloaded")
-            page.wait_for_timeout(3000)
-        except Exception as e:
-            print(f"KINTO país: {e}")
-
-    try:
-        filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
-        if filtro_ev.is_visible(timeout=1500):
-            filtro_ev.click()
-            page.wait_for_timeout(2000)
-    except:
-        pass
-
     texto = page.locator("body").inner_text()
-    print("KINTO URL:", page.url, "| Euros encontrados:", texto.count("€"))
-    return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
+    print("KINTO via Proxy PT | Euros:", texto.count("€"))
+    return extrair_de_texto_completo(texto, "KINTO", url_real, exigir_eletrico=True)
 
 def correr():
     novas = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
-        )
-        context = browser.new_context(
-            viewport={"width": 1366, "height": 768},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            locale="pt-PT",
-            timezone_id="Europe/Lisbon",
-            geolocation={"latitude": 38.7223, "longitude": -9.1393},
-            permissions=["geolocation"]
-        )
-        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-        page = context.new_page()
-
-        for nome, fn in [("Ayvens", extrair_ayvens), ("Arval", extrair_arval), ("KINTO", extrair_kinto)]:
-            try:
-                dados = fn(page)
-                if dados:
-                    novas.append(pd.DataFrame(dados))
-                print(f"--> {nome}: {len(dados)} propostas extraídas.")
-            except Exception as e:
-                print(f"--> Erro {nome}: {e}")
-        browser.close()
-
-    if novas:
-        df_hoje = pd.concat(novas, ignore_index=True)
-        data_hoje = str(next(iter(df_hoje["Data"])))
-        if os.path.exists(FICHEIRO_DADOS):
-            df_antigo = pd.read_csv(FICHEIRO_DADOS)
-            if not df_antigo.empty:
-                df_antigo = df_antigo[df_antigo["Data"] != data_hoje]
-            variacoes = []
-            for _, r in df_hoje.iterrows():
-                h = df_antigo[(df_antigo["Operador"] == r["Operador"]) & (df_antigo["Modelo"] == r["Modelo"]) & (df_antigo["Km Anuais"] == r["Km Anuais"])] if not df_antigo.empty else pd.DataFrame()
-                if not h.empty:
-                    ult = float(next(iter(h.sort_values("Data", ascending=False)["Renda sem IVA (€)"])))
-                    variacoes.append(round(r["Renda sem IVA (€)"] - ult, 2))
-                else:
-                    variacoes.append(0.0)
-            df_hoje["Variação (€)"] = variacoes
-            df_final = pd.concat([df_hoje, df_antigo], ignore_index=True)
-        else:
-            df_hoje["Variação (€)"] = 0.0
-            df_final = df_hoje
-        df_final.to_csv(FICHEIRO_DADOS, index=False)
-        print(f"Sucesso! {len(df_hoje)} propostas gravadas em {FICHEIRO_DADOS}.")
-
-if __name__ == "__main__":
-    correr()
-
-def extrair_kinto(page) -> list:
-    page.goto("https://kinto-mobility.eu", timeout=25000, wait_until="domcontentloaded")
-    aceitar_cookies(page)
-    page.wait_for_timeout(2000)
-
-    url_catalogo = "https://kinto-mobility.eu"
-    page.goto(url_catalogo, timeout=25000, wait_until="domcontentloaded")
-    page.wait_for_timeout(2500)
-
-    try:
-        filtro_ev = page.locator("label:has-text('Elétrico'), button:has-text('Elétrico')").first
-        if filtro_ev.is_visible(timeout=1500):
-            filtro_ev.click()
-            page.wait_for_timeout(2000)
-    except:
-        pass
-
-    texto = page.locator("body").inner_text()
-    print("KINTO URL:", page.url, "| Tamanho:", len(texto))
-    return extrair_de_texto_completo(texto, "KINTO", page.url, exigir_eletrico=True)
-
-def correr():
-    novas = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
-        )
-        context = browser.new_context(
-            viewport={"width": 1366, "height": 768},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            locale="pt-PT",
-            timezone_id="Europe/Lisbon"
-        )
-        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+        browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled", "--no-sandbox"])
+        context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-PT")
         page = context.new_page()
 
         for nome, fn in [("Ayvens", extrair_ayvens), ("Arval", extrair_arval), ("KINTO", extrair_kinto)]:
